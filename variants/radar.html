@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr" data-variant="radar">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCD Time Ring — Radar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../shared.css">
+</head>
+<body>
+  <svg id="ring" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g id="sweep"></g>
+    <g id="arcs"></g>
+  </svg>
+  <script src="../shared.js"></script>
+  <script>
+    (function () {
+      const C = BCDRing.CONFIG;
+      C.radar = {
+        sweepDegPerSec: 60,
+        beamWidthDeg: 6,
+        persistenceTau: 0.9,
+        floorBrightness: 0.0,
+        showWedge: true,
+        wedgeTrailDeg: 70,
+        wedgeStripes: 18,
+      };
+      if (BCDRing.reducedMotion) {
+        C.radar.sweepDegPerSec = 6;
+        C.radar.persistenceTau = 0.3;
+      }
+
+      const arcsG  = document.getElementById('arcs');
+      const sweepG = document.getElementById('sweep');
+
+      const arcs = new Array(56);
+      let beta = 0;
+
+      function wrapDist(a, b) {
+        const d = ((a - b) % 360 + 540) % 360 - 180;
+        return Math.abs(d);
+      }
+
+      function build(ctx) {
+        arcsG.innerHTML = '';
+        sweepG.innerHTML = '';
+        if (C.glow) arcsG.setAttribute('filter', 'url(#glow)');
+
+        for (let a = 0; a < 56; a++) {
+          const d = Math.floor(a / 4);
+          const b = a % 4;
+          const { t1, t2 } = BCDRing.arcAnglesInBaseLayout(ctx.layout, d, b);
+          const field = BCDRing.fieldOfDigit(d);
+
+          const el = document.createElementNS(BCDRing.SVG_NS, 'path');
+          el.setAttribute('fill', 'none');
+          el.setAttribute('stroke', C.fieldColors[field]);
+          el.setAttribute('stroke-width', C.arcThickness);
+          el.setAttribute('stroke-linecap', 'round');
+          el.setAttribute('opacity', '0');
+          arcsG.appendChild(el);
+
+          arcs[a] = {
+            d, b, field,
+            t1, t2,
+            thetaCenter: (t1 + t2) / 2,
+            currentR: ctx.baseR,
+            targetR: ctx.baseR,
+            excitation: 0,
+            el,
+          };
+        }
+
+        // Wedge : N rayons fading derrière le faisceau
+        if (C.radar.showWedge) {
+          for (let i = 0; i < C.radar.wedgeStripes; i++) {
+            const line = document.createElementNS(BCDRing.SVG_NS, 'line');
+            line.setAttribute('stroke', C.fieldColors.seconde);
+            line.setAttribute('stroke-width', '1.2');
+            line.setAttribute('stroke-linecap', 'round');
+            sweepG.appendChild(line);
+          }
+        }
+      }
+
+      let firstFrame = true;
+
+      BCDRing.boot({
+        variantId: 'radar',
+
+        onInit(ctx) {
+          build(ctx);
+        },
+
+        onResize(ctx) {
+          const betaSnap = beta;
+          const exSnap = arcs.map((a) => a && a.excitation || 0);
+          build(ctx);
+          beta = betaSnap;
+          for (let a = 0; a < 56; a++) arcs[a].excitation = exSnap[a] || 0;
+        },
+
+        onTick(ctx, dt, now, digits, bits) {
+          // Mise à jour cibles + lerp
+          for (let a = 0; a < 56; a++) {
+            arcs[a].targetR = ctx.baseR + (bits[a] ? +C.radialOffset : -C.radialOffset);
+          }
+          if (firstFrame) {
+            for (let a = 0; a < 56; a++) arcs[a].currentR = arcs[a].targetR;
+            firstFrame = false;
+          }
+
+          beta = (beta + C.radar.sweepDegPerSec * dt + 360) % 360;
+          const half = C.radar.beamWidthDeg / 2;
+          const decay = Math.exp(-dt / C.radar.persistenceTau);
+
+          for (let a = 0; a < 56; a++) {
+            const arc = arcs[a];
+            arc.currentR += (arc.targetR - arc.currentR) * C.smoothing;
+
+            if (wrapDist(beta, arc.thetaCenter) < half) {
+              arc.excitation = 1;
+            } else {
+              arc.excitation *= decay;
+            }
+
+            const op = C.radar.floorBrightness + (1 - C.radar.floorBrightness) * arc.excitation;
+            arc.el.setAttribute('d', BCDRing.arcPath(arc.t1, arc.t2, arc.currentR, ctx.cx, ctx.cy, C.clockwise));
+            arc.el.setAttribute('opacity', op.toFixed(3));
+          }
+
+          // Wedge : faisceau + traîne
+          if (C.radar.showWedge) {
+            const lines = sweepG.children;
+            const outerR = ctx.baseR + C.radialOffset + 16;
+            const N = C.radar.wedgeStripes;
+            for (let i = 0; i < N; i++) {
+              const angle = beta - (i / N) * C.radar.wedgeTrailDeg;
+              const p = BCDRing.point(angle, outerR, ctx.cx, ctx.cy);
+              const line = lines[i];
+              line.setAttribute('x1', ctx.cx);
+              line.setAttribute('y1', ctx.cy);
+              line.setAttribute('x2', p.x.toFixed(2));
+              line.setAttribute('y2', p.y.toFixed(2));
+              const t = i / N;
+              const op = Math.max(0, 0.45 * (1 - t) * (1 - t));
+              line.setAttribute('opacity', op.toFixed(3));
+            }
+          }
+        },
+      });
+    })();
+  </script>
+</body>
+</html>

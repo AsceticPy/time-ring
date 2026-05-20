@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fr" data-variant="ripple">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCD Time Ring — Ripple</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../shared.css">
+</head>
+<body>
+  <svg id="ring" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g id="waves"></g>
+    <g id="arcs"></g>
+  </svg>
+  <script src="../shared.js"></script>
+  <script>
+    (function () {
+      const C = BCDRing.CONFIG;
+      C.ripple = {
+        speedPxPerSec: 220,
+        lifetime: 1.1,
+        maxRadiusRatio: 0.5,
+        flashBoost: 6,
+        flashDecay: 6,
+        colorByLowestField: true,
+      };
+      if (BCDRing.reducedMotion) {
+        C.ripple.flashDecay = 12;
+      }
+
+      const arcsG  = document.getElementById('arcs');
+      const wavesG = document.getElementById('waves');
+
+      const arcs = new Array(56);
+      let prevBits = null;
+      const flashes = []; // { idx, t0 }
+      const waves   = []; // { t0, color, maxR }
+
+      function buildArcs(ctx) {
+        arcsG.innerHTML = '';
+        if (C.glow) arcsG.setAttribute('filter', 'url(#glow)');
+        for (let a = 0; a < 56; a++) {
+          const d = Math.floor(a / 4);
+          const b = a % 4;
+          const field = BCDRing.fieldOfDigit(d);
+          const el = document.createElementNS(BCDRing.SVG_NS, 'path');
+          el.setAttribute('fill', 'none');
+          el.setAttribute('stroke', C.fieldColors[field]);
+          el.setAttribute('stroke-width', C.arcThickness);
+          el.setAttribute('stroke-linecap', 'round');
+          arcsG.appendChild(el);
+          arcs[a] = { d, b, field, t1: 0, t2: 0, currentR: ctx.baseR, targetR: ctx.baseR, el };
+        }
+      }
+
+      function recomputeAngles(ctx) {
+        for (let a = 0; a < 56; a++) {
+          const arc = arcs[a];
+          const { t1, t2 } = BCDRing.arcAnglesInBaseLayout(ctx.layout, arc.d, arc.b);
+          arc.t1 = t1; arc.t2 = t2;
+        }
+      }
+
+      let firstFrame = true;
+
+      BCDRing.boot({
+        variantId: 'ripple',
+
+        onInit(ctx) {
+          buildArcs(ctx);
+          recomputeAngles(ctx);
+        },
+
+        onResize(ctx) {
+          recomputeAngles(ctx);
+          // snap aux nouvelles cibles
+          for (let a = 0; a < 56; a++) {
+            const arc = arcs[a];
+            const bit = prevBits ? prevBits[a] : 0;
+            arc.targetR = ctx.baseR + (bit ? +C.radialOffset : -C.radialOffset);
+            arc.currentR = arc.targetR;
+          }
+          waves.length = 0;
+          flashes.length = 0;
+        },
+
+        onTick(ctx, dt, now, digits, bits) {
+          const nowSec = performance.now() / 1000;
+
+          // Diff bits vs prevBits → flips
+          const flippedIndices = [];
+          if (prevBits) {
+            for (let a = 0; a < 56; a++) {
+              if (bits[a] !== prevBits[a]) flippedIndices.push(a);
+            }
+          }
+
+          // Mise à jour des cibles
+          for (let a = 0; a < 56; a++) {
+            arcs[a].targetR = ctx.baseR + (bits[a] ? +C.radialOffset : -C.radialOffset);
+          }
+          if (firstFrame) {
+            for (let a = 0; a < 56; a++) arcs[a].currentR = arcs[a].targetR;
+            firstFrame = false;
+          }
+
+          // Flashes
+          for (const idx of flippedIndices) {
+            flashes.push({ idx, t0: nowSec });
+          }
+
+          // Onde unique par tick si flips (groupée)
+          if (flippedIndices.length > 0 && !BCDRing.reducedMotion) {
+            const lowest = flippedIndices[0]; // bits[0] = MSB de l'année
+            const field = BCDRing.fieldOfDigit(Math.floor(lowest / 4));
+            const color = C.ripple.colorByLowestField ? C.fieldColors[field] : C.fieldColors.seconde;
+            waves.push({
+              t0: nowSec,
+              color,
+              maxR: C.ripple.maxRadiusRatio * Math.min(ctx.vw, ctx.vh),
+            });
+          }
+
+          // Calcul des largeurs d'arc (flash en cours)
+          const widthBoost = new Array(56).fill(0);
+          for (let i = flashes.length - 1; i >= 0; i--) {
+            const f = flashes[i];
+            const age = nowSec - f.t0;
+            const w = C.ripple.flashBoost * Math.exp(-age * C.ripple.flashDecay);
+            if (w < 0.05) { flashes.splice(i, 1); continue; }
+            if (w > widthBoost[f.idx]) widthBoost[f.idx] = w;
+          }
+
+          // Rendu arcs (lerp + path + width)
+          for (let a = 0; a < 56; a++) {
+            const arc = arcs[a];
+            arc.currentR += (arc.targetR - arc.currentR) * C.smoothing;
+            arc.el.setAttribute('d', BCDRing.arcPath(arc.t1, arc.t2, arc.currentR, ctx.cx, ctx.cy, C.clockwise));
+            const w = C.arcThickness + widthBoost[a];
+            arc.el.setAttribute('stroke-width', w.toFixed(2));
+            arc.el.setAttribute('opacity', widthBoost[a] > 0 ? '1' : '0.92');
+          }
+
+          // Rendu ondes : recréer chaque frame (simple, < 6 simultanées)
+          wavesG.innerHTML = '';
+          for (let i = waves.length - 1; i >= 0; i--) {
+            const w = waves[i];
+            const age = nowSec - w.t0;
+            const t = age / C.ripple.lifetime;
+            const r = age * C.ripple.speedPxPerSec;
+            if (t >= 1 || r > w.maxR) { waves.splice(i, 1); continue; }
+            const c = document.createElementNS(BCDRing.SVG_NS, 'circle');
+            c.setAttribute('cx', ctx.cx);
+            c.setAttribute('cy', ctx.cy);
+            c.setAttribute('r', r.toFixed(2));
+            c.setAttribute('fill', 'none');
+            c.setAttribute('stroke', w.color);
+            c.setAttribute('stroke-width', '1.5');
+            c.setAttribute('opacity', (1 - t).toFixed(3));
+            wavesG.appendChild(c);
+          }
+
+          prevBits = bits.slice();
+        },
+      });
+    })();
+  </script>
+</body>
+</html>

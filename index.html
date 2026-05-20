@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCD Time Ring</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body class="hub">
+  <h1 class="hub-title" data-text="BCD TIME RING">BCD TIME RING</h1>
+  <p class="hub-tagline" data-tagline="fr"></p>
+  <nav class="hub-grid" aria-label="Variantes / Variants">
+    <a class="hub-card" href="variants/orrery.html" style="--card-color:#00E5FF">
+      <span class="hub-card-name">ORRERY</span>
+      <span class="hub-card-tagline" data-fr="Six anneaux. Six vitesses. Six sens." data-en="Six rings. Six speeds. Six directions."></span>
+    </a>
+    <a class="hub-card" href="variants/oscilloscope.html" style="--card-color:#FF1F6B">
+      <span class="hub-card-name">SCOPE</span>
+      <span class="hub-card-tagline" data-fr="Une onde radiale qui sait l'heure." data-en="A radial wave that knows the time."></span>
+    </a>
+    <a class="hub-card" href="variants/ripple.html" style="--card-color:#39FF14">
+      <span class="hub-card-name">RIPPLE</span>
+      <span class="hub-card-tagline" data-fr="Chaque seconde, une pulsation." data-en="One pulse every second."></span>
+    </a>
+    <a class="hub-card" href="variants/particles.html" style="--card-color:#FF6B00">
+      <span class="hub-card-name">PARTICLES</span>
+      <span class="hub-card-tagline" data-fr="Le temps en suspension." data-en="Time in suspension."></span>
+    </a>
+    <a class="hub-card" href="variants/spiral.html" style="--card-color:#B14EFF">
+      <span class="hub-card-name">SPIRAL</span>
+      <span class="hub-card-tagline" data-fr="Le temps remonte la vis." data-en="Time climbs the screw."></span>
+    </a>
+    <a class="hub-card" href="variants/radar.html" style="--card-color:#FFE600">
+      <span class="hub-card-name">RADAR</span>
+      <span class="hub-card-tagline" data-fr="Phosphore. Faisceau. R&eacute;manence." data-en="Phosphor. Beam. Persistence."></span>
+    </a>
+  </nav>
+  <script src="shared.js"></script>
+  <script>
+    (function () {
+      BCDRing.setupLangToggle();
+      BCDRing.setupScanlines();
+
+      const TAGLINE = {
+        fr: 'Choisissez une couche de mouvement.',
+        en: 'Pick a motion layer.',
+      };
+
+      function refresh(lang) {
+        document.querySelector('.hub-tagline').textContent = TAGLINE[lang];
+        document.querySelectorAll('.hub-card-tagline').forEach((el) => {
+          el.textContent = el.dataset[lang] || el.dataset.fr;
+        });
+      }
+
+      BCDRing.onLangChange(refresh);
+      refresh(BCDRing.currentLang);
+    })();
+  </script>
+</body>
+</html>

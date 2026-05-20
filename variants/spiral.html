@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="fr" data-variant="spiral">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCD Time Ring — Spiral</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../shared.css">
+</head>
+<body>
+  <svg id="ring" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g id="ringRot">
+      <g id="arcs"></g>
+    </g>
+  </svg>
+  <script src="../shared.js"></script>
+  <script>
+    (function () {
+      const C = BCDRing.CONFIG;
+      C.spiral = {
+        turns: 3.5,
+        innerRadiusRatio: 0.12,
+        outerRadiusRatio: 0.42,
+        rotationDegPerSec: 8,
+      };
+      if (BCDRing.reducedMotion) {
+        C.spiral.rotationDegPerSec = 0;
+      }
+
+      const ringRotG = document.getElementById('ringRot');
+      const arcsG    = document.getElementById('arcs');
+
+      const arcs = new Array(56);
+      let phi = 0;
+      let firstFrame = true;
+
+      function build(ctx) {
+        arcsG.innerHTML = '';
+        if (C.glow) arcsG.setAttribute('filter', 'url(#glow)');
+
+        const minVp = Math.min(ctx.vw, ctx.vh);
+        const innerR = C.spiral.innerRadiusRatio * minVp;
+        const outerR = C.spiral.outerRadiusRatio * minVp;
+
+        // Garantir l'absence de collision entre spires
+        const radialDeltaPerTurn = (outerR - innerR) / C.spiral.turns;
+        const minDelta = 2 * (C.radialOffset + C.arcThickness / 2);
+        if (radialDeltaPerTurn < minDelta) {
+          console.warn('[spiral] spires trop rapprochées — ajuster innerRadiusRatio/turns');
+        }
+
+        // Math des clusters le long du tour total (turns·360°)
+        const totalAngle = C.spiral.turns * 360;
+        const sector     = totalAngle / 14;
+        const gapCluster = sector * C.clusterGapFraction;
+        const usable     = sector - gapCluster;
+        const intraTotal = usable * C.intraGapFraction;
+        const arcSpan    = (usable - intraTotal) / 4;
+        const intraGap   = intraTotal / 3;
+        const dir = C.clockwise ? +1 : -1;
+
+        for (let a = 0; a < 56; a++) {
+          const c = Math.floor(a / 4);
+          const b = a % 4;
+          const offsetInSector = gapCluster / 2 + b * (arcSpan + intraGap);
+          const t1 = C.startAngleDeg + dir * (c * sector + offsetInSector);
+          const t2 = t1 + dir * arcSpan;
+          const r  = innerR + (a / 55) * (outerR - innerR);
+          const field = BCDRing.fieldOfDigit(c);
+
+          const el = document.createElementNS(BCDRing.SVG_NS, 'path');
+          el.setAttribute('fill', 'none');
+          el.setAttribute('stroke', C.fieldColors[field]);
+          el.setAttribute('stroke-width', C.arcThickness);
+          el.setAttribute('stroke-linecap', 'round');
+          arcsG.appendChild(el);
+
+          arcs[a] = { c, b, t1, t2, baseR: r, currentR: r, targetR: r, el };
+        }
+      }
+
+      BCDRing.boot({
+        variantId: 'spiral',
+
+        onInit(ctx) {
+          build(ctx);
+        },
+
+        onResize(ctx) {
+          const phiSnap = phi;
+          build(ctx);
+          phi = phiSnap;
+        },
+
+        onTick(ctx, dt, now, digits, bits) {
+          for (let a = 0; a < 56; a++) {
+            const arc = arcs[a];
+            const bit = bits[a];
+            arc.targetR = arc.baseR + (bit ? +C.radialOffset : -C.radialOffset);
+          }
+
+          if (firstFrame) {
+            for (let a = 0; a < 56; a++) arcs[a].currentR = arcs[a].targetR;
+            firstFrame = false;
+          }
+
+          phi = (phi + C.spiral.rotationDegPerSec * dt) % 360;
+          ringRotG.setAttribute('transform', `rotate(${phi.toFixed(3)} ${ctx.cx} ${ctx.cy})`);
+
+          for (let a = 0; a < 56; a++) {
+            const arc = arcs[a];
+            arc.currentR += (arc.targetR - arc.currentR) * C.smoothing;
+            arc.el.setAttribute('d', BCDRing.arcPath(arc.t1, arc.t2, arc.currentR, ctx.cx, ctx.cy, C.clockwise));
+          }
+        },
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="fr" data-variant="particles">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCD Time Ring — Particles</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../shared.css">
+</head>
+<body>
+  <canvas id="field"></canvas>
+  <script src="../shared.js"></script>
+  <script>
+    (function () {
+      const C = BCDRing.CONFIG;
+      C.particles = {
+        emitRatePerArcPerSec: 18,
+        speed: 60,
+        tangentialJitter: 20,
+        life: 1.4,
+        trailFade: 0.12,
+        maxParticles: 2500,
+        burstOnFlip: 24,
+        particleRadius: 1.6,
+      };
+      if (BCDRing.reducedMotion) {
+        C.particles.emitRatePerArcPerSec = 0;
+        C.particles.burstOnFlip = 0;
+      }
+
+      const canvas = document.getElementById('field');
+      const g2d = canvas.getContext('2d');
+
+      // Pool de particules
+      const MAX = C.particles.maxParticles;
+      const pool = new Array(MAX);
+      for (let i = 0; i < MAX; i++) {
+        pool[i] = { x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, r: 0, color: '#fff', alive: false };
+      }
+      let nextSlot = 0;
+
+      // Émetteurs (56)
+      const emitters = new Array(56);
+      let prevBits = null;
+      const emitCarry = new Float32Array(56); // accumulateur fractionnaire
+
+      function buildEmitters(ctx) {
+        for (let a = 0; a < 56; a++) {
+          const d = Math.floor(a / 4);
+          const b = a % 4;
+          const { t1, t2 } = BCDRing.arcAnglesInBaseLayout(ctx.layout, d, b);
+          const thetaC = (t1 + t2) / 2;
+          const rad = thetaC * Math.PI / 180;
+          const p = BCDRing.point(thetaC, ctx.baseR, ctx.cx, ctx.cy);
+          emitters[a] = {
+            x: p.x, y: p.y,
+            // direction radiale extérieure (sin, -cos)
+            rx: Math.sin(rad), ry: -Math.cos(rad),
+            // tangentielle (cos, sin)
+            tx: Math.cos(rad), ty: Math.sin(rad),
+            field: BCDRing.fieldOfDigit(d),
+            color: C.fieldColors[BCDRing.fieldOfDigit(d)],
+          };
+        }
+      }
+
+      function spawn(e, bit) {
+        const slot = nextSlot;
+        nextSlot = (nextSlot + 1) % MAX;
+        const p = pool[slot];
+        p.x = e.x;
+        p.y = e.y;
+        const sign = bit ? +1 : -1;
+        const tangential = (Math.random() - 0.5) * 2 * C.particles.tangentialJitter;
+        p.vx = sign * C.particles.speed * e.rx + tangential * e.tx;
+        p.vy = sign * C.particles.speed * e.ry + tangential * e.ty;
+        p.life = p.maxLife = C.particles.life * (0.8 + Math.random() * 0.4);
+        p.r = C.particles.particleRadius * (0.7 + Math.random() * 0.6);
+        p.color = e.color;
+        p.alive = true;
+      }
+
+      function rgbaFromHex(hex, alpha) {
+        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+        if (!m) return `rgba(255,255,255,${alpha})`;
+        return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
+      }
+
+      BCDRing.boot({
+        variantId: 'particles',
+
+        onInit(ctx) {
+          buildEmitters(ctx);
+          // fond opaque initial pour éviter le flash blanc
+          g2d.setTransform(ctx.dpr || 1, 0, 0, ctx.dpr || 1, 0, 0);
+          g2d.fillStyle = C.bgColor;
+          g2d.fillRect(0, 0, ctx.vw, ctx.vh);
+        },
+
+        onResize(ctx) {
+          buildEmitters(ctx);
+          // reset particules (positions devenues invalides)
+          for (let i = 0; i < MAX; i++) pool[i].alive = false;
+          g2d.setTransform(ctx.dpr || 1, 0, 0, ctx.dpr || 1, 0, 0);
+          g2d.fillStyle = C.bgColor;
+          g2d.fillRect(0, 0, ctx.vw, ctx.vh);
+        },
+
+        onTick(ctx, dt, now, digits, bits) {
+          const dpr = ctx.dpr || 1;
+          g2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          // Trail fade
+          g2d.globalCompositeOperation = 'source-over';
+          g2d.fillStyle = rgbaFromHex(C.bgColor, C.particles.trailFade);
+          g2d.fillRect(0, 0, ctx.vw, ctx.vh);
+
+          // Émissions continues
+          const ratePerArc = C.particles.emitRatePerArcPerSec * dt;
+          for (let a = 0; a < 56; a++) {
+            emitCarry[a] += ratePerArc;
+            const n = Math.floor(emitCarry[a]);
+            emitCarry[a] -= n;
+            if (n > 0) {
+              const e = emitters[a];
+              const bit = bits[a];
+              for (let k = 0; k < n; k++) spawn(e, bit);
+            }
+          }
+
+          // Burst sur flips
+          if (prevBits) {
+            for (let a = 0; a < 56; a++) {
+              if (bits[a] !== prevBits[a]) {
+                const e = emitters[a];
+                for (let k = 0; k < C.particles.burstOnFlip; k++) spawn(e, bits[a]);
+              }
+            }
+          }
+
+          // Update + render
+          g2d.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < MAX; i++) {
+            const p = pool[i];
+            if (!p.alive) continue;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+            if (p.life <= 0) { p.alive = false; continue; }
+            const a = p.life / p.maxLife;
+            g2d.fillStyle = rgbaFromHex(p.color, a);
+            g2d.beginPath();
+            g2d.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            g2d.fill();
+          }
+
+          prevBits = bits.slice();
+        },
+      });
+    })();
+  </script>
+</body>
+</html>

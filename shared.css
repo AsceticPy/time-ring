@@ -1,0 +1,376 @@
+/* ============================================================
+   BCD Time Ring — shared styles
+   ============================================================ */
+
+:root {
+  --bg: #07070a;
+  --day-glow-a: #00E5FF;
+  --day-glow-b: #FF1F6B;
+  --chip-bg: rgba(255, 255, 255, 0.04);
+  --chip-border: rgba(255, 255, 255, 0.18);
+  --chip-text-dim: rgba(230, 230, 245, 0.5);
+  --chip-text-active: #f6f6ff;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  font-family: 'Share Tech Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #fff;
+}
+
+body { overflow: hidden; }
+body.hub { overflow: auto; }
+
+/* ============================================================
+   Anneau / scène
+   ============================================================ */
+
+#ring {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#field {
+  position: fixed;
+  inset: 0;
+  display: block;
+  z-index: 1;
+}
+
+/* ============================================================
+   Texte central
+   ============================================================ */
+
+#center {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  user-select: none;
+  z-index: 5;
+}
+
+#day {
+  position: relative;
+  font-size: clamp(2.4rem, 9vmin, 7rem);
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  line-height: 1;
+  color: #f6f6ff;
+  text-shadow:
+    0 0 6px rgba(255, 255, 255, 0.35),
+    0 0 18px rgba(0, 229, 255, 0.22),
+    0 0 36px rgba(255, 31, 107, 0.18);
+}
+
+#day::before,
+#day::after {
+  content: attr(data-text);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+#day::before {
+  color: var(--day-glow-a);
+  transform: translate(-1.5px, 0);
+  animation: glitchA 5.7s steps(1, end) infinite;
+}
+
+#day::after {
+  color: var(--day-glow-b);
+  transform: translate(1.5px, 0);
+  animation: glitchB 5.7s steps(1, end) infinite;
+}
+
+@keyframes glitchA {
+  0%, 96%, 100% { transform: translate(-1.5px, 0); clip-path: inset(0 0 0 0); }
+  96.5%         { transform: translate(-4px, -1px); clip-path: inset(15% 0 55% 0); }
+  97%           { transform: translate(3px, 1px);  clip-path: inset(55% 0 18% 0); }
+  97.5%         { transform: translate(-2px, 0);   clip-path: inset(35% 0 35% 0); }
+  98%           { transform: translate(-1.5px, 0); clip-path: inset(0 0 0 0); }
+}
+
+@keyframes glitchB {
+  0%, 95.5%, 100% { transform: translate(1.5px, 0); clip-path: inset(0 0 0 0); }
+  96%             { transform: translate(4px, 1px);   clip-path: inset(40% 0 30% 0); }
+  96.5%           { transform: translate(-3px, -1px); clip-path: inset(10% 0 60% 0); }
+  97%             { transform: translate(2px, 0);     clip-path: inset(60% 0 15% 0); }
+  97.5%           { transform: translate(1.5px, 0);   clip-path: inset(0 0 0 0); }
+}
+
+#date {
+  margin-top: 1.1em;
+  font-size: clamp(0.7rem, 2vmin, 1.2rem);
+  letter-spacing: 0.45em;
+  color: rgba(230, 230, 245, 0.7);
+  opacity: 0.4;
+  text-indent: 0.45em;
+}
+
+/* ============================================================
+   Scanlines
+   ============================================================ */
+
+#scanlines {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.06) 0px,
+    rgba(0, 0, 0, 0.06) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  mix-blend-mode: multiply;
+  z-index: 10;
+}
+
+/* ============================================================
+   Chips communes (toggle + variant nav)
+   ============================================================ */
+
+.chip-bar {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  gap: 0;
+  padding: 0;
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  border-radius: 2px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  letter-spacing: 0.25em;
+  user-select: none;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  max-width: calc(100vw - 1.6rem);
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.chip-bar::-webkit-scrollbar { display: none; }
+
+.chip-bar > * {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: var(--chip-text-dim);
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 0.45em 0.9em;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 120ms linear, text-shadow 120ms linear, background 120ms linear;
+}
+
+.chip-bar > *:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.chip-bar > .active {
+  color: var(--chip-text-active);
+  background: rgba(0, 229, 255, 0.08);
+  text-shadow:
+    0 0 4px rgba(0, 229, 255, 0.7),
+    0 0 10px rgba(255, 31, 107, 0.35);
+}
+
+.chip-bar > *:focus-visible {
+  outline: 1px solid rgba(0, 229, 255, 0.7);
+  outline-offset: 2px;
+}
+
+/* Toggle FR/EN — haut droite */
+#lang-toggle {
+  top: 1.2rem;
+  right: 1.2rem;
+}
+
+/* Nav variantes — bas centre */
+#variant-nav {
+  bottom: 1.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+#variant-nav .back {
+  color: rgba(230, 230, 245, 0.4);
+  border-right: 1px solid var(--chip-border);
+  padding-right: 0.7em;
+  margin-right: 0.2em;
+}
+
+#variant-nav .back:hover {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* ============================================================
+   Hub (index.html)
+   ============================================================ */
+
+body.hub {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 4rem 1.2rem 6rem;
+}
+
+.hub-title {
+  position: relative;
+  font-size: clamp(1.8rem, 6vmin, 4rem);
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  line-height: 1;
+  margin: 0 0 0.4em;
+  color: #f6f6ff;
+  text-shadow:
+    0 0 6px rgba(255, 255, 255, 0.35),
+    0 0 18px rgba(0, 229, 255, 0.22),
+    0 0 36px rgba(255, 31, 107, 0.18);
+  text-align: center;
+}
+
+.hub-title::before,
+.hub-title::after {
+  content: attr(data-text);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.hub-title::before {
+  color: var(--day-glow-a);
+  transform: translate(-1.5px, 0);
+  animation: glitchA 5.7s steps(1, end) infinite;
+}
+
+.hub-title::after {
+  color: var(--day-glow-b);
+  transform: translate(1.5px, 0);
+  animation: glitchB 5.7s steps(1, end) infinite;
+}
+
+.hub-tagline {
+  font-size: clamp(0.7rem, 2vmin, 1rem);
+  letter-spacing: 0.45em;
+  color: rgba(230, 230, 245, 0.55);
+  margin: 0 0 3.2rem;
+  text-align: center;
+  text-indent: 0.45em;
+}
+
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: 1.2rem;
+  width: min(900px, 100%);
+}
+
+@media (max-width: 700px) {
+  .hub-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 460px) {
+  .hub-grid { grid-template-columns: 1fr; }
+}
+
+.hub-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.6rem 1.4rem;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--card-color, var(--chip-border));
+  border-radius: 2px;
+  color: #f6f6ff;
+  text-decoration: none;
+  transition: background 160ms linear, transform 160ms linear, box-shadow 160ms linear;
+  overflow: hidden;
+}
+
+.hub-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 80% at 0% 0%, var(--card-color, transparent) 0%, transparent 55%);
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+.hub-card:hover {
+  background: rgba(255, 255, 255, 0.05);
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 1px var(--card-color, var(--chip-border)),
+    0 0 24px -6px var(--card-color, transparent);
+}
+
+.hub-card-name {
+  font-size: 1.4rem;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: var(--card-color, #f6f6ff);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--card-color, #fff) 35%, transparent);
+}
+
+.hub-card-tagline {
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: rgba(230, 230, 245, 0.7);
+  line-height: 1.5;
+}
+
+/* ============================================================
+   Wallpaper flags — ?bare=1&nodate=1&noday=1&noscan=1&noglitch=1
+   ============================================================ */
+
+body.noday #day { display: none; }
+body.nodate #date { display: none; }
+
+body.noglitch #day::before,
+body.noglitch #day::after {
+  display: none;
+}
+
+/* ============================================================
+   Reduced motion
+   ============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  #day::before,
+  #day::after,
+  .hub-title::before,
+  .hub-title::after {
+    animation: none;
+  }
+  .chip-bar > *,
+  .hub-card {
+    transition: none;
+  }
+}

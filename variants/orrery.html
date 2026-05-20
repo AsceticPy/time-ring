@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="fr" data-variant="orrery">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCD Time Ring — Orrery</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../shared.css">
+</head>
+<body>
+  <svg id="ring" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g id="arcs"></g>
+  </svg>
+  <script src="../shared.js"></script>
+  <script>
+    (function () {
+      const C = BCDRing.CONFIG;
+      C.orrery = {
+        innerRadiusRatio: 0.16,
+        ringSpacing: 38,
+        maxOuterRatio: 0.46,
+        angularVelocityDegPerSec: {
+          seconde: +24,
+          minute:  -10,
+          heure:   +6,
+          jour:    -3,
+          mois:    +1.5,
+          annee:   -0.6,
+        },
+      };
+      if (BCDRing.reducedMotion) {
+        Object.keys(C.orrery.angularVelocityDegPerSec).forEach((k) => {
+          C.orrery.angularVelocityDegPerSec[k] = 0;
+        });
+      }
+
+      // k=0 → seconde (interne) … k=5 → annee (externe)
+      const FIELDS = ['seconde', 'minute', 'heure', 'jour', 'mois', 'annee'];
+
+      // digits couverts par champ (par ordre d'apparition dans le quartet 14 chiffres)
+      const FIELD_DIGITS = {
+        annee:   [0, 1, 2, 3],
+        mois:    [4, 5],
+        jour:    [6, 7],
+        heure:   [8, 9],
+        minute:  [10, 11],
+        seconde: [12, 13],
+      };
+
+      const arcsG = document.getElementById('arcs');
+
+      // Par champ : { groupEl, ringIdx, r, arcs[], phi, omega }
+      const fields = {};
+
+      function computeRadii(ctx) {
+        const minVp = Math.min(ctx.vw, ctx.vh);
+        const innerR = C.orrery.innerRadiusRatio * minVp;
+        const maxOuterR = C.orrery.maxOuterRatio * minVp;
+        const fitSpacing = (maxOuterR - innerR) / (FIELDS.length - 1);
+        const spacing = Math.min(C.orrery.ringSpacing, fitSpacing);
+        const radii = {};
+        FIELDS.forEach((f, k) => { radii[f] = innerR + k * spacing; });
+        return radii;
+      }
+
+      function buildScene(ctx) {
+        arcsG.innerHTML = '';
+        if (C.glow) arcsG.setAttribute('filter', 'url(#glow)');
+        const radii = computeRadii(ctx);
+
+        FIELDS.forEach((f, k) => {
+          const g = document.createElementNS(BCDRing.SVG_NS, 'g');
+          g.setAttribute('data-field', f);
+          arcsG.appendChild(g);
+
+          const digits = FIELD_DIGITS[f];
+          const nClusters = digits.length;
+          const layout = BCDRing.computeFieldLayout(ctx.vw, ctx.vh, nClusters, radii[f]);
+
+          const arcs = [];
+          for (let c = 0; c < nClusters; c++) {
+            for (let b = 0; b < 4; b++) {
+              const { t1, t2 } = BCDRing.arcAnglesInFieldLayout(layout, c, b);
+              const el = document.createElementNS(BCDRing.SVG_NS, 'path');
+              el.setAttribute('fill', 'none');
+              el.setAttribute('stroke', C.fieldColors[f]);
+              el.setAttribute('stroke-width', C.arcThickness);
+              el.setAttribute('stroke-linecap', 'round');
+              g.appendChild(el);
+              arcs.push({
+                digit: digits[c],
+                bit: b,
+                t1, t2,
+                currentR: radii[f],
+                targetR: radii[f],
+                el,
+              });
+            }
+          }
+
+          const omega = C.orrery.angularVelocityDegPerSec[f] || 0;
+          fields[f] = { group: g, ringIdx: k, r: radii[f], arcs, phi: 0, omega };
+        });
+      }
+
+      function snapAll(bits) {
+        FIELDS.forEach((f) => {
+          const fr = fields[f];
+          fr.arcs.forEach((arc) => {
+            const bit = bits[arc.digit * 4 + arc.bit];
+            arc.targetR = fr.r + (bit ? +C.radialOffset : -C.radialOffset);
+            arc.currentR = arc.targetR;
+          });
+        });
+      }
+
+      let firstFrame = true;
+
+      BCDRing.boot({
+        variantId: 'orrery',
+
+        onInit(ctx) {
+          buildScene(ctx);
+        },
+
+        onResize(ctx) {
+          // tout reconstruire (radii + paths) ; on conserve phi pour ne pas reset les rotations
+          const phiSnapshot = {};
+          FIELDS.forEach((f) => { phiSnapshot[f] = fields[f] ? fields[f].phi : 0; });
+          buildScene(ctx);
+          FIELDS.forEach((f) => { fields[f].phi = phiSnapshot[f] || 0; });
+        },
+
+        onTick(ctx, dt, now, digits, bits) {
+          // Mise à jour cibles
+          FIELDS.forEach((f) => {
+            const fr = fields[f];
+            fr.arcs.forEach((arc) => {
+              const bit = bits[arc.digit * 4 + arc.bit];
+              arc.targetR = fr.r + (bit ? +C.radialOffset : -C.radialOffset);
+            });
+          });
+
+          if (firstFrame) {
+            FIELDS.forEach((f) => {
+              fields[f].arcs.forEach((arc) => { arc.currentR = arc.targetR; });
+            });
+            firstFrame = false;
+          }
+
+          // Rotation par champ + lerp + render
+          FIELDS.forEach((f) => {
+            const fr = fields[f];
+            fr.phi = (fr.phi + fr.omega * dt) % 360;
+            fr.group.setAttribute('transform', `rotate(${fr.phi.toFixed(3)} ${ctx.cx} ${ctx.cy})`);
+            for (const arc of fr.arcs) {
+              arc.currentR += (arc.targetR - arc.currentR) * C.smoothing;
+              arc.el.setAttribute('d', BCDRing.arcPath(arc.t1, arc.t2, arc.currentR, ctx.cx, ctx.cy, C.clockwise));
+            }
+          });
+        },
+      });
+    })();
+  </script>
+</body>
+</html>

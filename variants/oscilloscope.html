@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="fr" data-variant="oscilloscope">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCD Time Ring — Oscilloscope</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../shared.css">
+</head>
+<body>
+  <svg id="ring" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g id="scope">
+      <path id="wave" fill="none" stroke-linejoin="round" stroke-linecap="round"></path>
+      <g id="probe"></g>
+    </g>
+  </svg>
+  <script src="../shared.js"></script>
+  <script>
+    (function () {
+      const C = BCDRing.CONFIG;
+      C.scope = {
+        amplitude: 16,
+        tension: 0.5,
+        waveSmoothing: 0.10,
+        sweepDegPerSec: 90,
+        sweepTrail: 8,
+        waveColor: null,        // null → fieldColors.seconde
+        strokeWidth: 2.4,
+      };
+      if (BCDRing.reducedMotion) {
+        C.scope.sweepDegPerSec = 0;
+        C.scope.waveSmoothing = 0.5;
+      }
+
+      const scopeG = document.getElementById('scope');
+      const wavePath = document.getElementById('wave');
+      const probeG = document.getElementById('probe');
+
+      const N = 56;
+      const samples = new Array(N).fill(null).map(() => ({ cur: 0, tgt: 0 }));
+      const probeDots = [];
+      let psi = 0;
+      let firstFrame = true;
+
+      function ensureProbeDots() {
+        if (probeDots.length === C.scope.sweepTrail + 1) return;
+        probeG.innerHTML = '';
+        probeDots.length = 0;
+        const total = C.scope.sweepTrail + 1;
+        for (let i = 0; i < total; i++) {
+          const d = document.createElementNS(BCDRing.SVG_NS, 'circle');
+          d.setAttribute('r', i === 0 ? '4' : '2.5');
+          d.setAttribute('fill', C.scope.waveColor || C.fieldColors.seconde);
+          d.setAttribute('opacity', '0');
+          probeG.appendChild(d);
+          probeDots.push(d);
+        }
+      }
+
+      function init(ctx) {
+        if (C.glow) scopeG.setAttribute('filter', 'url(#glow)');
+        const color = C.scope.waveColor || C.fieldColors.seconde;
+        wavePath.setAttribute('stroke', color);
+        wavePath.setAttribute('stroke-width', C.scope.strokeWidth);
+        ensureProbeDots();
+      }
+
+      // Catmull-Rom (uniform, tension) → cubic Bezier path, closed loop
+      function buildClosedPath(points, tension, cx, cy) {
+        const s = (1 - tension) / 6;
+        const n = points.length;
+        let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+        for (let i = 0; i < n; i++) {
+          const p0 = points[(i - 1 + n) % n];
+          const p1 = points[i];
+          const p2 = points[(i + 1) % n];
+          const p3 = points[(i + 2) % n];
+          const b1x = p1.x + s * (p2.x - p0.x);
+          const b1y = p1.y + s * (p2.y - p0.y);
+          const b2x = p2.x - s * (p3.x - p1.x);
+          const b2y = p2.y - s * (p3.y - p1.y);
+          d += ` C ${b1x.toFixed(2)} ${b1y.toFixed(2)} ${b2x.toFixed(2)} ${b2y.toFixed(2)} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+        }
+        d += ' Z';
+        return d;
+      }
+
+      function probeRadiusAt(angleDeg) {
+        // angleDeg ∈ [0, 360), N échantillons régulièrement espacés à θ_i = i·(360/N)
+        const step = 360 / N;
+        const idxF = ((angleDeg % 360) + 360) % 360 / step;
+        const i0 = Math.floor(idxF) % N;
+        const i1 = (i0 + 1) % N;
+        const t = idxF - Math.floor(idxF);
+        return samples[i0].cur * (1 - t) + samples[i1].cur * t;
+      }
+
+      BCDRing.boot({
+        variantId: 'oscilloscope',
+
+        onInit(ctx) {
+          init(ctx);
+          for (let i = 0; i < N; i++) { samples[i].cur = ctx.baseR; samples[i].tgt = ctx.baseR; }
+        },
+
+        onResize(ctx) {
+          for (let i = 0; i < N; i++) { samples[i].cur = ctx.baseR; samples[i].tgt = ctx.baseR; }
+          firstFrame = true;
+          ensureProbeDots();
+        },
+
+        onTick(ctx, dt, now, digits, bits) {
+          const amp = C.scope.amplitude;
+
+          for (let i = 0; i < N; i++) {
+            samples[i].tgt = ctx.baseR + (bits[i] ? +amp : -amp);
+          }
+
+          if (firstFrame) {
+            for (let i = 0; i < N; i++) samples[i].cur = samples[i].tgt;
+            firstFrame = false;
+          } else {
+            for (let i = 0; i < N; i++) {
+              samples[i].cur += (samples[i].tgt - samples[i].cur) * C.scope.waveSmoothing;
+            }
+          }
+
+          // Points cartésiens
+          const step = 360 / N;
+          const pts = new Array(N);
+          for (let i = 0; i < N; i++) {
+            const theta = i * step;
+            pts[i] = BCDRing.point(theta, samples[i].cur, ctx.cx, ctx.cy);
+          }
+          wavePath.setAttribute('d', buildClosedPath(pts, C.scope.tension, ctx.cx, ctx.cy));
+
+          // Sonde
+          psi = (psi + C.scope.sweepDegPerSec * dt + 360) % 360;
+          const trailDeg = 30; // étendue angulaire de la traînée
+          for (let i = 0; i < probeDots.length; i++) {
+            const a = (psi - (i * trailDeg / Math.max(1, probeDots.length - 1)) + 360) % 360;
+            const r = probeRadiusAt(a);
+            const p = BCDRing.point(a, r, ctx.cx, ctx.cy);
+            const dot = probeDots[i];
+            dot.setAttribute('cx', p.x.toFixed(2));
+            dot.setAttribute('cy', p.y.toFixed(2));
+            dot.setAttribute('opacity', (i === 0 ? 1.0 : Math.max(0, 0.55 * (1 - i / probeDots.length))).toFixed(3));
+          }
+        },
+      });
+    })();
+  </script>
+</body>
+</html>
